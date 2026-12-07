@@ -40,7 +40,7 @@ description: >-
    - **`max-width: 1680px; width: 100%; padding: 30px 34px 48px; margin: 0 auto;`**
    - **严禁把主内容区锁窄在 `960px–1200px`**（否则在 2K/4K 屏上左右会出现大片荒地）。
 4. **侧栏多对象切换舱防撞规范（`v1.1`）**：
-   - 若侧栏含多分类筛选器，采用 `4` 列等宽网格（`grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px;`），彻底杜绝窄侧栏下的不对称折行；
+   - 若侧栏含多分类筛选器，采用单行等宽网格（4 胶囊用 `repeat(4, minmax(0, 1fr)); gap: 4px;`，5 胶囊如「全部/A股/港股/日股/美股」用 `repeat(5, minmax(0, 1fr)); gap: 3px; font-size: 10px;`），彻底杜绝窄侧栏下的不对称孤儿折行；
    - 切换卡片（`.sw-card`）左右分栏必须为左侧容器加 `min-width: 0; flex: 1; overflow: hidden;`、名称加单行省略号，为右侧数值与分类标签加 `flex-shrink: 0;`，确保在 `<= 1180px`（`200px` 侧栏）下标题与数值绝不相撞贴合。
 
 ---

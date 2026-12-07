@@ -1,6 +1,6 @@
-# 买方个股监控台 · 架构与代码配方参考（Architecture Recipes v2.7 · 物理深度 & 反乐观三栖版）
+# 买方个股监控台 · 架构与代码配方参考（Architecture Recipes v2.8 · 四市场物理深度 & 反乐观全闭环版）
 
-本文件提供经实战真机验证的 **A 股、港股与日股（TSE）零依赖公开数据抓取**、跨币种汇率与大宗商品期货桥接、反乐观三情景与倒推隐含估值校准、多股同市场命名防碰撞存储、冻结预测零残差复盘、局域网只读隐私硬拦截及核心部署配方。
+本文件提供经实战真机验证的 **A 股、港股、日股（TSE）与美股（NASDAQ / NYSE）零依赖公开数据抓取**、美国证监会 SEC EDGAR 官方 JSON/XBRL/Form 4 XML 直连、跨币种汇率与 BTC/大宗商品高频温度计桥接、反乐观三情景与倒推隐含估值校准、多股同市场命名防碰撞存储、冻结预测零残差复盘、局域网只读隐私硬拦截及核心部署配方。
 
 ---
 
@@ -13,15 +13,18 @@
   - **严格注意三市场字段索引差异（高频踩坑点！）**：
     - **A 股**：`PB` 在 **`[46]`**；**`[48]` 是跌停价（绝非 52 周低点！）**；**52 周最高在 `[67]`、52 周最低在 `[68]`、总股本在 `[72]`**；
     - **港股**：`[46]` 是英文名，**港股 `PB` 在 `[58]`、已发行股数（不含库存股）在 `[69]`**；
-    - **美股**：`PB` 在 **`[51]`**。
+    - **美股（如 `usHOOD,usIBKR,usSCHW,usCOIN`）**：`[2]` 为带交易所后缀代码（纳斯达克 `HOOD.OQ` / 纽交所 `SCHW.N`），`[35]` 为币种 `USD`，**`[47]` 为 TTM EPS、`[48]/[49]` 为 52 周最高/最低价、`PB` 在 `[51]`、总股本（Class A + Class B）在 `[62]`、流通股本（Class A Float）在 `[63]`、盘前/盘后实时价在 `[67]`**！（*避坑*：东财美股 `push2.eastmoney.com` `105.XXX` 在国内环境极易被服务端主动断开连接，美股实时报价与同业批量比价统一采用腾讯 `qt.gtimg.cn/q=usHOOD,...`，`<0.2s` 极速稳定！）
 - **日股批量实时报价（东方财富东京证券交易所专线 `MktNum=176`，`<0.25s`）**：
   - **URL**（务必携带请求头 `Referer: https://quote.eastmoney.com/`）：
     `https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&secids=176.6479,176.6594,176.6981,176.6762,176.6481,176.6861,176.6723&fields=f12,f14,f2,f3,f4,f9,f15,f16,f17,f18,f20,f23`
   - **字段映射**：`f12` 四位日股代码（如 `6479`）、`f14` 中文名称（`美蓓亚三美`）、`f2` 最新日元现价（`JPY`）、`f3` 涨跌幅%、`f4` 涨跌额、`f9` 动态 PE、`f15` 最高、`f16` 最低、`f17` 今开、`f18` 昨收、`f20` 总市值（日元）、`f23` PB。
   - *注意*：单股接口 `api/qt/stock/get` 易断连，务必统一使用批量接口 `ulist.np/get`（同时拉取主股 + 6 支日股同业对标）！若极端网络波动，可用 `https://finance.yahoo.co.jp/quote/6479.T` 静态 HTML 作为备援。
 
-### 1.2 前复权 60 日日 K 线（A/港股腾讯 `ifzq` + 日股东财 `push2his`）
+### 1.2 前复权 60 日日 K 线（A/港股腾讯 `fqkline` + 美股腾讯 `usfqkline` + 日股东财 `push2his`）
 - **A 股 / 港股**：`https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=hk02498,day,,,60,qfq`（兼容读取 `qfqday` 或 `day`）。
+- **美股（⚠️ 专用路径与交易所后缀避坑！）**：
+  - **URL**：`https://web.ifzq.gtimg.cn/appstock/app/usfqkline/get?param=usHOOD.OQ,day,,,60,qfq`
+  - *高频踩坑点*：① 路径必须用 **`usfqkline/get`**（而非 `fqkline/get`）；② 标的参数必须带交易所后缀（纳斯达克 `.OQ`、纽交所 `.N`、美交所 `.AM`，可直接取自腾讯实时报价第 `[2]` 字段 `HOOD.OQ`）！
 - **日股（东证前复权日 K 线）**：
   - **URL**（带 `Referer: https://quote.eastmoney.com/`）：
     `https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=176.6479&fields1=f1,f2,f3&fields2=f51,f52,f53,f54,f55,f56&klt=101&fqt=1&lmt=60&end=20500101`
@@ -35,7 +38,7 @@
   - `fx_susdjpy`：`1 USD -> JPY`（如 `160.35`，用于对比日企官方下半期汇率假设 `USD/JPY 155`）。
 - **新浪国内大宗商品期货主力连续（带 `Referer: https://finance.sina.com.cn`）**：
   `http://hq.sinajs.cn/list=nf_JM0`（大商所焦煤主力连续，用于煤炭/跨境物流标的外部高频景气温度计；同类可替换 `nf_J0` 焦炭、`nf_CU0` 沪铜等；返回逗号分隔串，`[8]` 为最新价、`[10]`/`[5]` 为昨结算价，用于实时计算涨跌幅）。
-- **免 Key JSON 汇率备援**：`https://open.er-api.com/v6/latest/JPY` 与 `https://open.er-api.com/v6/latest/HKD`。
+- **免 Key JSON 汇率与加密货币现货温度计**：`https://open.er-api.com/v6/latest/JPY` / `HKD`；美股加密关联券商/金融科技股（如 `HOOD` / `COIN`）高频温度计直连 Coinbase 免 Key 公共现货接口 `https://api.coinbase.com/v2/prices/BTC-USD/spot` 与 `ETH-USD/spot`（`<0.3s`），并以腾讯 `usIBIT`（贝莱德比特币 ETF）及 `usTLT`（20年+美债 ETF）作为零依赖备援。
 
 ### 1.4 三市场一手官方公告 PDF 直链
 - **A 股**：东财公告中心 `https://np-anotice-stock.eastmoney.com/api/security/ann?sr=-1&page_size=20&page_index=1&ann_type=A&client_source=web&stock_list=603871` → 取 `art_code` 拼出官方 PDF CDN 直链 **`https://pdf.dfcfw.com/pdf/H2_{art_code}_1.pdf`**（可直接一键下载留证并做 `SHA-256` 锁库）。
@@ -70,24 +73,44 @@
    - **URL**：`https://karauri.net/6479/`（解析 JPX 每日法定空头报告汇总表：`[計算日, 空売り者(外资投行名), 残高割合%, 増減率, 残高数量(株), 増減量, 備考]`）。
    - **买方信号判读**：重点识别外资投行（如 Morgan Stanley MUFG、Barclays、Goldman Sachs）是在持续加空，还是在事件定价后大幅减空触发 **`報告義務消失`（降至 `<0.5%` 法定披露线以下，代表空头回补完毕）**！
 
+### 1.7 美股（SEC EDGAR / NASDAQ / NYSE）专属官方财报、治理与筹码通道（100% 免 Key 官方标准库直连）
+1. **美国证监会 SEC EDGAR 官方实时披露流（`10-K / 10-Q / 8-K / DEF 14A / SC 13G / Form 144`）**：
+   - **URL**：`https://data.sec.gov/submissions/CIK{10位补零CIK}.json`（例如 Robinhood 为 `CIK0001783879.json`，宿敌 Coinbase 为 `CIK0001679788.json`）。
+   - **强制请求头避坑（⚠️ 否则必返 `HTTP 403`！）**：SEC 官方规范强制要求携带声明式 `User-Agent: AppName/Version (contact@email.com)` 及 `Accept-Encoding: identity`，绝对禁止使用默认 `Python-urllib` 或空 UA！
+   - **拼接一手原件直链**：去横杠 `acc_nodash = accessionNumber.replace("-", "")` → `https://www.sec.gov/Archives/edgar/data/{int(cik)}/{acc_nodash}/{primaryDocument}`；可用本机无头 Chrome `--headless=new --print-to-pdf` 将核心 `10-K / 10-Q / DEF 14A / 8-K / Form 4` 固化为本地 PDF 并做 `SHA-256` 锁库。
+2. **SEC EDGAR 官方 US GAAP XBRL 全量财务事实库**：
+   - **URL**：`https://data.sec.gov/api/xbrl/companyfacts/CIK0001783879.json`（零误差直取历年/历季 `Revenues`、`NetIncomeLoss`、`AllocatedShareBasedCompensationExpense`、`CashAndSecuritiesSegregatedUnderFederalAndOtherRegulations`、`ConvertibleDebtNoncurrent` 等官方审计科目）。
+3. **SEC Form 4 董事与高管 T+2 内部人交易 XML 实时解析器（标准库 `xml.etree.ElementTree`）**：
+   - **避坑要点**：`submissions` 返回的 `primaryDocument` 常带样式前缀 `xslF345X06/wk-form4_xxx.xml`，抓取原始 XML 时须取 `doc.split("/")[-1]` 剥离 `xslF345X06/` 目录前缀，并校验 `<issuerTradingSymbol>HOOD</issuerTradingSymbol>`（排除公司作为大股东申报参股基金的 Form 4）！
+   - **买方信号判读**：重点区分 **`Code P`（公开市场自掏真金白银买入，极强抄底铁底信号，如独董 Micky Malka `$62.35` 买 `$1,500万`）**、**`Code C+S`（双层股权创始人 10 票 Class B 转 1 票 Class A 按 `10b5-1` 计划减持）** 与 **`Code M/F`（员工 RSU 归属自动卖股代扣个税，中性非看空）**。
+4. **美股金融/券商股资产负债表与 Non-GAAP 排雷铁律**：
+   - 必须从现金流量表期末现金中 **100% 剥离 SEC Rule `15c3-3` 客户法定隔离资金（Segregated Cash & Securities）**，并扣除零息可转债本金与券商子公司法定最低监管净资本（Minimum Net Capital）；
+   - 严查管理层 `Adjusted EBITDA / Adjusted OpEx` 是否剔除了高速增长的 **信用卡/融资信用损失拨备（Provision for Credit Losses）**，以及资产端是否挂有大额分年冲减收入的 **递延客户入金匹配补贴（Deferred Customer Match Incentives）**。
+
 ---
 
-## 2. 三市场交易时段判定与多股模块化守护架构
+## 2. 四市场交易时段判定（含美东夏/冬令时与周六凌晨防误判）与多股模块化守护架构
 
 ```python
-def is_trading_session(now_cn, market: str = "HK") -> bool:
-    """All boundaries evaluated in Beijing Time (UTC+8)."""
+from zoneinfo import ZoneInfo
+NY_TZ = ZoneInfo("America/New_York")
+
+def is_trading_session(now_dt, market: str = "HK") -> bool:
+    """Market-aware trading session check (US EST/EDT DST-aware vs HKEX vs TSE Japan vs A-share)."""
+    mkt = market.upper()
+    if mkt == "US":
+        # ⚠️ 必须在判断北京时间 weekday >= 5 之前先转换至美东时区！
+        # 否则美东周五下午收盘段（对应北京时间周六 00:00-05:10）会被误判为周末休市！
+        et = now_dt.astimezone(NY_TZ)
+        return (et.weekday() < 5) and (925 <= et.hour * 100 + et.minute <= 1610)
+    now_cn = now_dt.astimezone(CN_TZ)
     if now_cn.weekday() >= 5:
         return False
     hm = now_cn.hour * 100 + now_cn.minute
-    mkt = market.upper()
     if mkt == "HK":
-        # 港交所：09:00-12:05（含开市前竞价）与 13:00-16:15（含收市竞价）
         return (900 <= hm <= 1205) or (1300 <= hm <= 1615)
     if mkt == "JP":
-        # 东京证券交易所（JST 09:00-11:30, 12:30-15:30 延长收盘新制 = 北京时间 08:00-10:35, 11:30-14:35）
         return (800 <= hm <= 1035) or (1130 <= hm <= 1435)
-    # A 股（沪深北）：09:15-11:35 与 12:55-15:05
     return (915 <= hm <= 1135) or (1255 <= hm <= 1505)
 ```
 
