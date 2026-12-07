@@ -1,6 +1,6 @@
-# 买方个股监控台 · 架构与代码配方参考（Architecture Recipes v2.6 · 反乐观穿透 & 三栖版）
+# 买方个股监控台 · 架构与代码配方参考（Architecture Recipes v2.7 · 物理深度 & 反乐观三栖版）
 
-本文件提供经实战真机验证的 **A 股、港股与日股（TSE）零依赖公开数据抓取**、跨币种汇率桥接、反乐观三情景估值校准、多股模块化存储、局域网只读硬拦截及核心 CSS 布局片段。
+本文件提供经实战真机验证的 **A 股、港股与日股（TSE）零依赖公开数据抓取**、跨币种汇率与大宗商品期货桥接、反乐观三情景与倒推隐含估值校准、多股同市场命名防碰撞存储、冻结预测零残差复盘、局域网只读隐私硬拦截及核心部署配方。
 
 ---
 
@@ -10,7 +10,10 @@
 
 ### 1.1 实时股票报价：A股 / 港股 / 美股（腾讯 `qt.gtimg.cn`）+ 日股（东财东证专线 `MktNum=176`）
 - **A 股 / 港股 / 美股（`http://qt.gtimg.cn/q=sh603871,hk02498,usHSAI`）**：
-  - 注意索引差异：A 股 `PB` 在 `[46]`；**港股 `[46]` 是英文名，港股 `PB` 在 `[58]`、已发行股数（不含库存股）在 `[69]`**；美股 `PB` 在 `[51]`。
+  - **严格注意三市场字段索引差异（高频踩坑点！）**：
+    - **A 股**：`PB` 在 **`[46]`**；**`[48]` 是跌停价（绝非 52 周低点！）**；**52 周最高在 `[67]`、52 周最低在 `[68]`、总股本在 `[72]`**；
+    - **港股**：`[46]` 是英文名，**港股 `PB` 在 `[58]`、已发行股数（不含库存股）在 `[69]`**；
+    - **美股**：`PB` 在 **`[51]`**。
 - **日股批量实时报价（东方财富东京证券交易所专线 `MktNum=176`，`<0.25s`）**：
   - **URL**（务必携带请求头 `Referer: https://quote.eastmoney.com/`）：
     `https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&secids=176.6479,176.6594,176.6981,176.6762,176.6481,176.6861,176.6723&fields=f12,f14,f2,f3,f4,f9,f15,f16,f17,f18,f20,f23`
@@ -24,16 +27,18 @@
     `https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=176.6479&fields1=f1,f2,f3&fields2=f51,f52,f53,f54,f55,f56&klt=101&fqt=1&lmt=60&end=20500101`
   - `data['klines']` 每项为 `"YYYY-MM-DD,open,close,high,low,vol"` 字符串；同时可从近 250 日 K 线计算精确 52 周最高/最低价。
 
-### 1.3 实时跨币种汇率桥接（港元 · 日元 · 美元 · 人民币全覆盖）
+### 1.3 实时跨币种汇率与国内大宗期货桥接（港元 · 日元 · 美元 · 人民币 · 焦煤等）
 - **新浪实时外汇（带 `Referer: https://finance.sina.com.cn`）**：
   `http://hq.sinajs.cn/list=fx_shkdcny,fx_susdcny,fx_sjpycny,fx_susdjpy`
   - `fx_shkdcny`：`1 HKD -> CNY`（如 `0.8515`）；
   - `fx_sjpycny`：`1 JPY -> CNY`（如 `0.041513`，即每 `100 日元 ≈ 4.1513 人民币`）；
   - `fx_susdjpy`：`1 USD -> JPY`（如 `160.35`，用于对比日企官方下半期汇率假设 `USD/JPY 155`）。
+- **新浪国内大宗商品期货主力连续（带 `Referer: https://finance.sina.com.cn`）**：
+  `http://hq.sinajs.cn/list=nf_JM0`（大商所焦煤主力连续，用于煤炭/跨境物流标的外部高频景气温度计；同类可替换 `nf_J0` 焦炭、`nf_CU0` 沪铜等；返回逗号分隔串，`[8]` 为最新价、`[10]`/`[5]` 为昨结算价，用于实时计算涨跌幅）。
 - **免 Key JSON 汇率备援**：`https://open.er-api.com/v6/latest/JPY` 与 `https://open.er-api.com/v6/latest/HKD`。
 
 ### 1.4 三市场一手官方公告 PDF 直链
-- **A 股**：东财公告中心 `np-anotice-stock.eastmoney.com/api/security/ann?...&ann_type=A&stock_list=603871`
+- **A 股**：东财公告中心 `https://np-anotice-stock.eastmoney.com/api/security/ann?sr=-1&page_size=20&page_index=1&ann_type=A&client_source=web&stock_list=603871` → 取 `art_code` 拼出官方 PDF CDN 直链 **`https://pdf.dfcfw.com/pdf/H2_{art_code}_1.pdf`**（可直接一键下载留证并做 `SHA-256` 锁库）。
 - **港股**：港交所披露易官方直连 `www1.hkexnews.hk/search/titleSearchServlet.do?...&stockId={stock_id}&lang=zh`（拼接 `https://www1.hkexnews.hk{FILE_LINK}` 直达官方繁体中文 PDF）。
 - **日股（东证 TDnet 适时开示官方 PDF 直链 + 公司官网 IR 双源）**：
   1. **东证 TDnet 实时披露与官方 PDF 直链**（Yahoo!ファイナンス适时开示页，免登录静态 HTML 直含 PDF CDN 地址）：
@@ -44,7 +49,20 @@
   - `减持|減持|配售|売出し|下方修正|減損|訴訟|诉讼|警告|风险|風險|贷款|貸款|終止|终止` → `risk`；
   - `分红|派息|増配|配当|回购|購回|自己株式の取得|自己株式消却|上方修正|増益|過去最高|中标|激励|決算短信|業績` → `positive`。
 
-### 1.5 日股专属治理与季中高频筹码通道（对等港股 SDI / 港股通 / 沽空）
+### 1.5 A 股专属治理与季中高频筹码通道（全实机验证零依赖）
+1. **股东户数、十大股东与机构持仓（`emweb` PC_HSF10）**：
+   - `https://emweb.securities.eastmoney.com/PC_HSF10/ShareholderResearch/PageAjax?code=SH603871`（直出 `gdrs` 股东户数与户均持股、`sdgd` / `sdltgd` 十大股东、`jjcg` / `jgcc` 基金与机构持仓）。
+2. **董监高名单、薪酬与 T+2 增减持变动**：
+   - `https://emweb.securities.eastmoney.com/PC_HSF10/CompanyManagement/PageAjax?code=SH603871`（直出 `gglb` 董监高名单薪酬与 `cgbd` 高管股份增减持暗哨）。
+3. **日度两融余额与融资净买入（⚠️ 表名易错点！）**：
+   - `https://datacenter-web.eastmoney.com/api/data/v1/get?reportName=RPTA_WEB_RZRQ_GGMX&columns=ALL&pageNumber=1&pageSize=30&sortColumns=DATE&sortTypes=-1&filter=(SCODE="603871")`
+   - *注意*：正确表名为 **`RPTA_WEB_RZRQ_GGMX`**（含字母 `A`），误写成 `RPT_WEB_RZRQ_GGMX` 会返回空结果！
+4. **大宗交易、历年分红、滚动十大股东与北向沪深股通**：
+   - `datacenter-web.eastmoney.com/api/data/v1/get` 分别查 `reportName=RPT_DATA_BLOCKTRADE`（大宗交易）、`RPT_SHAREBONUS_DET`（分红送转）、`RPT_MUTUAL_HOLDSTOCKNORTH_STA`（北向持股）；滚动十大股东查 `datacenter.eastmoney.com/securities/api/data/v1/get?reportName=RPT_F10_EH_HOLDERS`。
+5. **公募重仓跨股同配透视（天天基金 `jjcc`）**：
+   - `http://fundf10.eastmoney.com/FundArchivesDatas.aspx?type=jjcc&code=<fund_code>&topline=10&year=&month=`（携带 `Referer: http://fundf10.eastmoney.com/`），解析重仓股占净值比，辨识主力公募基金经理的行业持仓风格与调仓意图。
+
+### 1.6 日股专属治理与季中高频筹码通道（对等港股 SDI / 港股通 / 沽空）
 1. **东证周度信用取引残高（`東証信用買残 / 売残 / 信用倍率`）**：
    - **URL**：`https://finance.yahoo.co.jp/quote/6479.T/margin`（静态 `<table>` 直出最近数周数据：`[日付, 売残, 買残, 売残増減, 買残増減, 信用倍率]`）。
    - **买方信号判读**：常态下蓝筹制造业信用买残远大于卖残（信用倍率 `10x–70x`）；当公司公告「政策保有株売出し（老股配售）」定价窗口期时，套利对冲资金借券做空锁定配售价差，会导致 **`信用売残` 单周暴增、信用倍率骤降至 `1x–2x`**，而在交割日（受渡日）后迅速平仓恢复常态！
@@ -73,8 +91,13 @@ def is_trading_session(now_cn, market: str = "HK") -> bool:
     return (915 <= hm <= 1135) or (1255 <= hm <= 1505)
 ```
 
-### 多市场统一工作台物理隔离目录结构（推荐标准）
+### 多市场统一工作台物理隔离与防碰撞架构（v2.7 强制标准）
 ```text
+app/
+  stocks/                        # 各股独立插件注册，同市场多股严禁共用通用文件名！
+  jy_seed_data.py                # 603871.SH 嘉友国际专属底稿（绝不叫 cn_seed_data.py）
+  jy_market_feed.py              # 603871.SH 嘉友国际专属行情与筹码抓取
+  sanhua_seed_data.py            # 同市场另一支 A 股（如 002050.SZ）独立前缀，彻底杜绝并发覆盖
 data/
   hub_auth.sqlite3               # 全局共享管理员账号、会话 Cookie、CSRF 与局域网免登录只读开关
   stocks/
@@ -88,21 +111,44 @@ data/
       market_cache.json          # 日股快慢双通道缓存（东证行情+日元汇率+TDnet+信用残+JPX机构空头）
       market_history.jsonl       # 日股日度历史沉淀
       filings/*.pdf              # 东证 TDnet 決算短信/補足資料/売出し公告 PDF 原件
+    603871.SH/
+      monitor.sqlite3            # 嘉友国际独立财务事实表、贴现SOTP、冻结预测复盘、周录与晨报
+      market_cache.json          # A股快慢双通道缓存（腾讯报价+大商所JM0+东财公告+两融+户数）
+      market_history.jsonl       # A股日度历史沉淀
+      filings/*.pdf              # 上交所一手财报与公告 PDF 原件（带 SHA-256 指纹）
 ```
+- **同市场多股防碰撞三原则**：
+  1. **后端专属 `<stock_slug>` 前缀**：同市场接入第 2 支个股起，一律用标的简拼命名（如 `jy_`、`sanhua_`、`maotai_`），严禁使用 `cn_seed_data.py` / `hk_seed_data.py` 等泛化模块名；
+  2. **前端精确标的路由**：渲染个股专属模块时一律判断 `UI.state.active_stock === "603871.SH"`，严禁按 `market === "A"` 粗粒度分流；同时严禁用 `<iframe>` 嵌套拼装多股外壳，所有高优先级排雷与 PDF 证据必须在当前原生 SPA 内闭环；
+  3. **单测非排他断言**：校验 `/api/stocks` 注册表时使用 `self.assertIn("603871.SH", ids)` 成员包含断言，避免同仓库并行新增标的互相打断单测。
 
 ---
 
-## 3. 严苛买方三情景 SOTP 估值校准配方（v2.6 反乐观铁律）
+## 3. 严苛买方三情景 SOTP、倒推隐含估值与零残差复盘配方（v2.7 融合升级）
 
-1. **隐含单价反推校验**：`implied_asp = segment_revenue / segment_units`，预测期 ASP 不得无故高于最近两季真实隐含均价。
-2. **损益二次穿透公式**：
+1. **隐含单价与二级物理效应校验**：
+   - `implied_asp = segment_revenue / segment_units`，预测期 ASP 不得无故高于最近两季真实隐含均价；
+   - 物理工艺切换须做二级吨位对冲测算（如矿山冶炼厂投产将精矿变粗铜导致出境货重 `-46.6%`，但衍生硫酸返程运量 `+47.5 万吨/年`），并建立单车/单线月周转弹性模型。
+2. **损益与附注二次穿透公式**：
    - 硬科技成长股：`core_operating_profit = underlying_gross_profit - (rd_exp + sm_exp + ga_exp)`（剥离 `FVTPL` 理财/参股公允价值浮盈与政府补助）；
-   - 日股/盈利复合体：`core_net_profit = parent_net_profit - non_operating_fvtpl_eval_gain * (1 - effective_tax_rate)`，同步输出 `core_pe = price / (core_net_profit / shares_excl_treasury)`。
-3. **远期贴现与总部等倍扣减**：
-   - 总部未分配费用倍数 `hq_mult` 对齐业务分部加权倍数 `sum(seg_ev) / sum(seg_op)`；
-   - 远期公允价值贴现：`present_fair_px = forward_fair_px / ((1 + ke) ** discount_years)`；
-   - 尚未自由现金流转正标的：`usable_net_cash = max(0, broad_net_cash - forward_12m_cash_burn) * haircut_ratio`（`haircut_ratio` 取 `0.50–0.70`）。
-4. **三情景期望价值**：`expected_px = p_bear * bear_px + p_base * audited_base_px + p_bull * bull_px`（满足 `p_bear + p_base + p_bull == 1.0`）。
+   - 盈利蓝筹/跨境物流/日股复合体：`core_net_profit = parent_net_profit - (non_op_fvtpl_gain + non_core_fx_gain) * (1 - effective_tax_rate)`，同步输出 `core_pe = price / (core_net_profit / shares_excl_treasury)`；
+   - 附注暗哨强制台账化：超 1 年预付款余额与占比、归入应付债券的明股实债/可回售优先股、外币折算 OCI 累计损益、已宣告未派发应付股利。
+3. **远期贴现、总部等倍扣减与动态净现金双扣减**：
+   - 总部未分配费用倍数 `hq_mult` 对齐正向业务分部加权倍数 `sum(seg_ev) / sum(seg_op)`；
+   - 远期公允价值贴现：`present_fair_px = forward_fair_px / ((1 + ke) ** discount_years)`（`ke` 取 `8%–10%`）；
+   - 未盈利标的：`usable_net_cash = max(0, broad_net_cash - forward_12m_cash_burn) * haircut_ratio`（`haircut_ratio` 取 `0.50–0.70`）；
+   - 盈利高分红/资本开支扩张标的：`usable_net_cash = max(0, net_cash - declared_dividends - committed_12m_capex) * haircut_ratio`。
+4. **倒推隐含成长倍数（Reverse-Implied Valuation）+ 5 年历史分位**：
+   - `implied_growth_mcap = current_mcap - mature_segment_np * conservative_mature_pe`
+   - `implied_growth_pe = implied_growth_mcap / growth_segment_forward_np`（例：扣除中蒙成熟盘 `8.5x PE` 后，反推现价仅隐含非洲成长业务 `12.14x 2027E` / `8.96x 2028E` PE）；
+   - 同步计算 `PE(TTM)` 与股息率近 5 年历史分位（`5Y Percentile`），并输出 **`5×5` 核心利润 × 倍数敏感性矩阵** 及 **3–4 项行业专属黑天鹅单因子/戴维斯双杀压力测试**。
+5. **三情景期望价值**：`expected_px = p_bear * bear_px + p_base * audited_base_px + p_bull * bull_px`（满足 `p_bear + p_base + p_bull == 1.0`）。
+6. **不可变盈利预测冻结快照 & 季报零残差复盘（Forecast-vs-Actual Reconciliation）**：
+   - 全流程金额计算使用 Python `Decimal` 杜绝浮点漂移；
+   - 季报披露前冻结 `forecast_snapshot`（记录版本时间戳、`SHA-256` 指纹及审核态 `agent_checked` vs `human_approved`）；
+   - 季报披露后逐科目输出归因桥：`revenue_delta -> gp_delta -> opex_delta -> fx_nonop_delta -> tax_minority_delta -> np_delta`，并强制断言 **`unexplained_residual == Decimal("0")`**。
+7. **局域网只读隐私硬隔离（管理员实盘账本保护）**：
+   - 当 `/api/state` 检测到未登录局域网只读访问时，后端除对所有 `POST` 写路由硬返回 `401` 外，必须剥离 `personal_position`（实盘成本、持仓股数、分批止盈与 `-20%` 复核计划）及敏感操作审计日志，严禁仅靠前端 CSS 隐藏！
 
 ---
 

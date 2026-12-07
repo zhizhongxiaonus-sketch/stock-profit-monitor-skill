@@ -1,8 +1,8 @@
 {
   "name": "stock-profit-monitor-skill",
-  "displayName": "买方个股盈利监控台（A·港·日三市场反乐观穿透版 v2.6） & 温润墨绿 UI 套件",
-  "version": "2.6.0",
-  "description": "个人买方视角的 A 股、港股与日股（TSE Prime）盈利、现金流、治理与筹码监控台构建规范（stock-profit-monitor v2.6：内置反乐观偏差审计、隐含ASP反推强约束、非经常性金融资产评估益剥离、远期SOTP贴现与总部费等倍扣减、Bear/Base/Bull三情景概率加权、合理折价vs错杀纯度归因及头号宿敌硬碰硬对决），附带温润纸感深墨绿宽幅 UI 设计语言（jiayou-ui-design v1.0）。",
+  "displayName": "买方个股盈利监控台（A·港·日三市场物理深度与实战闭环版 v2.7） & 温润墨绿 UI 套件",
+  "version": "2.7.0",
+  "description": "个人买方视角的 A 股、港股与日股（TSE Prime）盈利、现金流、治理与筹码监控台构建规范（stock-profit-monitor v2.7：融合反乐观偏差七大铁律、二级物理吨位与单车经济模型、地理沙盘5x放大镜、倒推隐含成长倍数与5年分位、5x5敏感性与黑天鹅压力测试、不可变预测快照与季报零残差复盘、局域网只读隐私隔离的个人实盘双轨账本及多股同市场命名防碰撞），附带温润纸感深墨绿宽幅 UI 设计语言（jiayou-ui-design v1.1）。",
   "author": {
     "name": "zhizhongxiaonus-sketch (extended from hyfg1024-dot)",
     "url": "https://github.com/zhizhongxiaonus-sketch"
@@ -10,9 +10,9 @@
   "homepage": "https://github.com/zhizhongxiaonus-sketch/stock-profit-monitor-skill",
   "repository": "https://github.com/zhizhongxiaonus-sketch/stock-profit-monitor-skill",
   "suggestedPrompts": [
+    "用 stock-profit-monitor 为 603871.SH（嘉友国际）搭建A股买方监控台，融合二级物理运量、倒推非洲隐含PE、附注排雷与冻结预测复盘",
     "用 stock-profit-monitor 为 6479.T（美蓓亚三美）搭建日股买方监控台，穿透金融评估益与三情景错杀赔率",
     "用 stock-profit-monitor 为 02498.HK（速腾聚创）搭建港股买方监控台，严苛审计隐含ASP、烧钱折算与禾赛对决",
-    "用 stock-profit-monitor 为 600519（贵州茅台）搭建一套个人买方个股盈利与三情景估值监控台",
     "用 jiayou-ui-design 统一我这个 Web 看板的温润纸感深墨绿宽幅版面风格"
   ]
 }
