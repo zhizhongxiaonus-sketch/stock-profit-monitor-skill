@@ -1,0 +1,18 @@
+{
+  "name": "stock-profit-monitor-skill",
+  "displayName": "买方个股盈利监控台（A股·港股·日股三栖版） & 温润墨绿 UI 套件",
+  "version": "2.5.0",
+  "description": "个人买方视角的 A 股、港股与日股（TSE Prime）盈利、现金流、治理与筹码监控台构建规范（stock-profit-monitor v2.5：含披露易/TDnet 官方 PDF 直链、港股通/东证信用残、日度沽空/JPX 机构空头、SDI/政策保有株卖出し、库存股/自己株式对齐、跨币种汇率桥接与多市场统一工作台），附带温润纸感深墨绿宽幅 UI 设计语言（jiayou-ui-design v1.0）。",
+  "author": {
+    "name": "zhizhongxiaonus-sketch (extended from hyfg1024-dot)",
+    "url": "https://github.com/zhizhongxiaonus-sketch"
+  },
+  "homepage": "https://github.com/zhizhongxiaonus-sketch/stock-profit-monitor-skill",
+  "repository": "https://github.com/zhizhongxiaonus-sketch/stock-profit-monitor-skill",
+  "suggestedPrompts": [
+    "用 stock-profit-monitor 为 6479.T（美蓓亚三美）搭建日股买方盈利、现金流、治理与筹码监控台，并整合进现有多市场工作台",
+    "用 stock-profit-monitor 为 02498.HK（速腾聚创）搭建一套港股买方盈利、现金流、治理与筹码监控台",
+    "用 stock-profit-monitor 为 600519（贵州茅台）搭建一套个人买方个股盈利与估值监控台",
+    "用 jiayou-ui-design 统一我这个 Web 看板的温润纸感深墨绿宽幅版面风格"
+  ]
+}
