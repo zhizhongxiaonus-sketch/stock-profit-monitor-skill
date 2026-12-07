@@ -1,6 +1,6 @@
-# 买方个股监控台 · 架构与代码配方参考（Architecture Recipes v2.5 · A股 · 港股 · 日股三栖版）
+# 买方个股监控台 · 架构与代码配方参考（Architecture Recipes v2.6 · 反乐观穿透 & 三栖版）
 
-本文件提供经实战真机验证的 **A 股、港股与日股（TSE）零依赖公开数据抓取**、跨币种汇率桥接、多股模块化存储、局域网只读硬拦截及核心 CSS 布局片段，供新建或整合跨市场监控台时直接复用。
+本文件提供经实战真机验证的 **A 股、港股与日股（TSE）零依赖公开数据抓取**、跨币种汇率桥接、反乐观三情景估值校准、多股模块化存储、局域网只读硬拦截及核心 CSS 布局片段。
 
 ---
 
@@ -92,6 +92,20 @@ data/
 
 ---
 
-## 3. macOS `LaunchAgent` 部署避坑铁律（Desktop 目录 TCC 权限）
+## 3. 严苛买方三情景 SOTP 估值校准配方（v2.6 反乐观铁律）
+
+1. **隐含单价反推校验**：`implied_asp = segment_revenue / segment_units`，预测期 ASP 不得无故高于最近两季真实隐含均价。
+2. **损益二次穿透公式**：
+   - 硬科技成长股：`core_operating_profit = underlying_gross_profit - (rd_exp + sm_exp + ga_exp)`（剥离 `FVTPL` 理财/参股公允价值浮盈与政府补助）；
+   - 日股/盈利复合体：`core_net_profit = parent_net_profit - non_operating_fvtpl_eval_gain * (1 - effective_tax_rate)`，同步输出 `core_pe = price / (core_net_profit / shares_excl_treasury)`。
+3. **远期贴现与总部等倍扣减**：
+   - 总部未分配费用倍数 `hq_mult` 对齐业务分部加权倍数 `sum(seg_ev) / sum(seg_op)`；
+   - 远期公允价值贴现：`present_fair_px = forward_fair_px / ((1 + ke) ** discount_years)`；
+   - 尚未自由现金流转正标的：`usable_net_cash = max(0, broad_net_cash - forward_12m_cash_burn) * haircut_ratio`（`haircut_ratio` 取 `0.50–0.70`）。
+4. **三情景期望价值**：`expected_px = p_bear * bear_px + p_base * audited_base_px + p_bull * bull_px`（满足 `p_bear + p_base + p_bull == 1.0`）。
+
+---
+
+## 4. macOS `LaunchAgent` 部署避坑铁律（Desktop 目录 TCC 权限）
 - 若工作目录位于 `~/Desktop/...`，macOS `launchd` 直接执行未 Apple 系统签名的第三方二进制（如 `~/.local/bin/python3` uv Python）会触发 TCC 静默挂起。
 - **标准解法**：`LaunchAgent` 调用 `/bin/zsh run-server.zsh` 守护脚本，默认优先使用 Apple 系统签名 `/usr/bin/python3`（注意保持代码兼容 Python 3.9：`from __future__ import annotations`，避免运行期 `match/case` 或 `isinstance(x, a | b)`），并用 `/usr/bin/python3 -m unittest` 双重校验单测通过！
