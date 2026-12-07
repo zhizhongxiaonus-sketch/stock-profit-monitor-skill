@@ -79,6 +79,13 @@ cd stock-profit-monitor-skill
 
 ---
 
+## 📜 永久升级日志（Append-Only）
+
+每次迭代的触发背景、新增铁律、标杆校准对照与工程避坑均永久追加保存，绝不覆盖历史版本：
+- 完整演进档案：[CHANGELOG.md](./CHANGELOG.md)（同时镜像同步至 [skills/stock-profit-monitor/references/CHANGELOG.md](./skills/stock-profit-monitor/references/CHANGELOG.md)）
+
+---
+
 ## 🙏 致谢与开源协议
 
 - 上游原项目：[hyfg1024-dot/stock-profit-monitor-skill](https://github.com/hyfg1024-dot/stock-profit-monitor-skill)
