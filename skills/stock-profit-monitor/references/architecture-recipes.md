@@ -1,6 +1,6 @@
-# 买方个股监控台 · 架构与代码配方参考（Architecture Recipes v2.8 · 四市场物理深度 & 反乐观全闭环版）
+# 买方个股与全池监控台 · 架构与代码配方参考（Architecture Recipes v2.9 · 全池三维分位击球雷达 + P1双轨影子估值 + 数据源核验版）
 
-本文件提供经实战真机验证的 **A 股、港股、日股（TSE）与美股（NASDAQ / NYSE）零依赖公开数据抓取**、美国证监会 SEC EDGAR 官方 JSON/XBRL/Form 4 XML 直连、跨币种汇率与 BTC/大宗商品高频温度计桥接、反乐观三情景与倒推隐含估值校准、多股同市场命名防碰撞存储、冻结预测零残差复盘、局域网只读隐私硬拦截及核心部署配方。
+本文件提供经 4 市场 18 股实战真机核验的 **A 股、港股、日股（TSE）与美股（NASDAQ / NYSE）零依赖公开数据抓取与防陈旧/防错位核验**、美国证监会 SEC EDGAR 官方 JSON/XBRL/Form 4 多账户 XML 直连、P1 零依赖高频因子（商品期货/美债曲线/新兴市场汇率/上市参股/动态定增摊薄）双轨影子估值、全池 `<1.2s` 并发秒刷与不对称「🛡 审慎孰低锚」三档入场击球状态机配方。
 
 ---
 
@@ -8,27 +8,25 @@
 
 严禁直连美版 Yahoo Finance API（极易 `HTTP 429`）或在国内 TLS 握手超时的 Stooq，以及返回 `405/403` 的 Kabutan/IRBank。以下接口全部经本机实测秒级响应：
 
-### 1.1 实时股票报价：A股 / 港股 / 美股（腾讯 `qt.gtimg.cn`）+ 日股（东财东证专线 `MktNum=176`）
+### 1.1 实时股票报价：A股 / 港股 / 美股（腾讯 `qt.gtimg.cn`）+ 日股（Yahoo! Finance Japan 零延迟 RSC 主源）
 - **A 股 / 港股 / 美股（`http://qt.gtimg.cn/q=sh603871,hk02498,usHSAI`）**：
-  - **严格注意三市场字段索引差异（高频踩坑点！）**：
-    - **A 股**：`PB` 在 **`[46]`**；**`[48]` 是跌停价（绝非 52 周低点！）**；**52 周最高在 `[67]`、52 周最低在 `[68]`、总股本在 `[72]`**；
-    - **港股**：`[46]` 是英文名，**港股 `PB` 在 `[58]`、已发行股数（不含库存股）在 `[69]`**；
-    - **美股（如 `usHOOD,usIBKR,usSCHW,usCOIN`）**：`[2]` 为带交易所后缀代码（纳斯达克 `HOOD.OQ` / 纽交所 `SCHW.N`），`[35]` 为币种 `USD`，**`[47]` 为 TTM EPS、`[48]/[49]` 为 52 周最高/最低价、`PB` 在 `[51]`、总股本（Class A + Class B）在 `[62]`、流通股本（Class A Float）在 `[63]`、盘前/盘后实时价在 `[67]`**！（*避坑*：东财美股 `push2.eastmoney.com` `105.XXX` 在国内环境极易被服务端主动断开连接，美股实时报价与同业批量比价统一采用腾讯 `qt.gtimg.cn/q=usHOOD,...`，`<0.2s` 极速稳定！）
-- **日股批量实时报价（东方财富东京证券交易所专线 `MktNum=176`，`<0.25s`）**：
-  - **URL**（务必携带请求头 `Referer: https://quote.eastmoney.com/`）：
-    `https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&secids=176.6479,176.6594,176.6981,176.6762,176.6481,176.6861,176.6723&fields=f12,f14,f2,f3,f4,f9,f15,f16,f17,f18,f20,f23`
-  - **字段映射**：`f12` 四位日股代码（如 `6479`）、`f14` 中文名称（`美蓓亚三美`）、`f2` 最新日元现价（`JPY`）、`f3` 涨跌幅%、`f4` 涨跌额、`f9` 动态 PE、`f15` 最高、`f16` 最低、`f17` 今开、`f18` 昨收、`f20` 总市值（日元）、`f23` PB。
-  - *注意*：单股接口 `api/qt/stock/get` 易断连，务必统一使用批量接口 `ulist.np/get`（同时拉取主股 + 6 支日股同业对标）！若极端网络波动，可用 `https://finance.yahoo.co.jp/quote/6479.T` 静态 HTML 作为备援。
+  - **严格注意三市场字段索引差异与跨市场同业比价防串味（高频踩坑点！）**：
+    - **A 股（`sh` / `sz` 前缀）**：`PB` 在 **`[46]`**；**`[48]/[49]` 是跌停价与量比（绝非 52 周高低！港/美股抓 A 股同行比价时必须按 `symbol[:2]` 前缀分流，严禁把 A 股同行的 `[48]/[49]` 读成 52 周高低或回退成主股默认股本！）**；**52 周最高在 `[67]`、52 周最低在 `[68]`、总股本在 `[73]` / `[72]`**；
+    - **港股（`hk` 前缀）**：`[46]` 是英文名，**港股 `PB` 在 `[58]`、52 周高低在 `[48]/[49]`、已发行股数（不含库存股）在 `[69]`**；
+    - **美股（`us` 前缀，如 `usHOOD,usGOOGL,usINTC`）**：`[2]` 为带交易所后缀代码（纳斯达克 `HOOD.OQ` / 纽交所 `SCHW.N`），`[35]` 为币种 `USD`，**`[47]` 为 TTM EPS、`[48]/[49]` 为 52 周最高/最低价、`PB` 在 `[51]`、总股本（Class A + Class B）在 `[62]`、流通股本（Class A Float）在 `[63]`、盘前/盘后实时价在 `[67]`**！（*避坑*：东财美股 `push2.eastmoney.com` 在国内极易断连，美股统一用腾讯 `qt.gtimg.cn`，`<0.2s` 极速稳定！）
+- **日股零延迟实时报价主源（⚠️ v2.9 重大纠偏：以 Yahoo! Finance Japan 服务端 RSC JSON 为第一主源！）**：
+  - *实盘核验避坑*：东财东证专线 `push2.eastmoney.com` / `push2his`（`MktNum=176`）在国内常被远端主动重置断连，若作唯一主源会导致日股价格与 K 线静默冻结在数日前！
+  - **第一主源 URL**：`https://finance.yahoo.co.jp/quote/6479.T`（免 Key、0 分钟实时无延迟，用 `ThreadPoolExecutor` 并发拉取多支日股仅 `~0.6s`）：
+    - `unesc = html.replace('\\"', '"')` 后直接提取 RSC JSON 中的 `"priceBoard"` 实时现价、涨跌额 `priceChange`、涨跌幅 `priceChangeRate`、`previousPrice`、`openPrice`、`highPrice`、`lowPrice`、`yearHighPrice`（52W高）、`yearLowPrice`（52W低，注意变量名统一 `low_52w` 防拼写 `NameError`）、`per`、`pbr`、`dps`、`totalPrice`（百万日元市值 ÷ 100 = 亿日元 `mcap_oku`）。
+    - **日股 `japanUpdateTime` 跨年与收盘时间戳解析铁律**：盘中返回 `'HH:MM'`（如 `'14:25'`）、收盘/周末返回 `'MM/DD'`（如 `'12/11'`）；解析 `'MM/DD'` 时必须校验元旦跨年回卷（若 `(mo, dy) > (cur_jst.month, cur_jst.day)` 则 `year -= 1`，确保 1 月初看到 `'12/30'` 准确解析为上一年 `12-30 15:30:00 JST`）！东财 `ulist.np/get?secids=176.6479,...` 仅作为短超时（`timeout=3.5, retries=0`）可选加速尝试，失败立即无缝落入 Yahoo JP 主源。
 
-### 1.2 前复权 60 日日 K 线（A/港股腾讯 `fqkline` + 美股腾讯 `usfqkline` + 日股东财 `push2his`）
+### 1.2 前复权 60 日日 K 线（A/港股腾讯 `fqkline` + 美股腾讯 `usfqkline` + 日股 Yahoo JP 分页历史表）
 - **A 股 / 港股**：`https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=hk02498,day,,,60,qfq`（兼容读取 `qfqday` 或 `day`）。
 - **美股（⚠️ 专用路径与交易所后缀避坑！）**：
   - **URL**：`https://web.ifzq.gtimg.cn/appstock/app/usfqkline/get?param=usHOOD.OQ,day,,,60,qfq`
-  - *高频踩坑点*：① 路径必须用 **`usfqkline/get`**（而非 `fqkline/get`）；② 标的参数必须带交易所后缀（纳斯达克 `.OQ`、纽交所 `.N`、美交所 `.AM`，可直接取自腾讯实时报价第 `[2]` 字段 `HOOD.OQ`）！
-- **日股（东证前复权日 K 线）**：
-  - **URL**（带 `Referer: https://quote.eastmoney.com/`）：
-    `https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=176.6479&fields1=f1,f2,f3&fields2=f51,f52,f53,f54,f55,f56&klt=101&fqt=1&lmt=60&end=20500101`
-  - `data['klines']` 每项为 `"YYYY-MM-DD,open,close,high,low,vol"` 字符串；同时可从近 250 日 K 线计算精确 52 周最高/最低价。
+  - *高频踩坑点*：① 路径必须用 **`usfqkline/get`**（而非 `fqkline/get`）；② 标的参数必须带交易所后缀（`.OQ` / `.N` / `.AM`，取自腾讯实时报价 `[2]` 字段）！
+- **日股（Yahoo! Finance Japan 历史日线页 `history` 主源，告别东财 `push2his` 断连冻结）**：
+  - **URL**：`https://finance.yahoo.co.jp/quote/6479.T/history?page=1`（翻 `page=1..3` 即可稳定拼齐近 60 个交易日精确 OHLCV 序列并反算 52 周极值）。
 
 ### 1.3 实时跨币种汇率与国内大宗期货桥接（港元 · 日元 · 美元 · 人民币 · 焦煤等）
 - **新浪实时外汇（带 `Referer: https://finance.sina.com.cn`）**：
@@ -86,6 +84,15 @@
 4. **美股金融/券商股资产负债表与 Non-GAAP 排雷铁律**：
    - 必须从现金流量表期末现金中 **100% 剥离 SEC Rule `15c3-3` 客户法定隔离资金（Segregated Cash & Securities）**，并扣除零息可转债本金与券商子公司法定最低监管净资本（Minimum Net Capital）；
    - 严查管理层 `Adjusted EBITDA / Adjusted OpEx` 是否剔除了高速增长的 **信用卡/融资信用损失拨备（Provision for Credit Losses）**，以及资产端是否挂有大额分年冲减收入的 **递延客户入金匹配补贴（Deferred Customer Match Incentives）**。
+
+### 1.8 跨市场数据源真实性、防陈旧与防错位五大核验配方（v2.9 强制标准）
+1. **A 股中登股权质押（`RPT_CSDC_LIST`）90 天时效门禁**：东财中登质押表对许多沪市主板/科创板公司早在 2023–2025 年停更。读取最新一行时**必须计算 `now_date - TRADE_DATE`**：若 `> 90 天`，返回 `pledge_ratio_pct = "无近90日新披露"`、`pledge_date = f"已停更(末次 {raw_date}: {raw_ratio}%)"`、`pledge_stale = True`；若列表为空，返回 `"无中登质押记录"`，**严禁把多年前旧比例当当前值或伪造 `"2026-09-30"` 日期**！
+2. **A 股高管持股变动（`CHANGE_REASON`）精准分类**：严禁将一切负数变动粗暴标为“高管减持”——必须匹配 `回购|注销` → `股份回购/注销变动`、`继承|离婚|非交易|划转` → `非交易过户/协议划转`、`激励|期权|归属|行权` → `股权激励/归属变动`、`大宗` → `大宗交易减持`、`竞价|二级市场` → `二级市场高管减持`。
+3. **SEC Form 4 多子账户期末余额聚合 & Form 144 刷屏治理**：美股高管常同时拥有直接账户（`D`）及多个家族信托/配偶间接账户（`I`）；计算 `post_shares` 时必须遍历 `<nonDerivativeTable>` 下全部同证券 `<nonDerivativeTransaction>` 与 `<nonDerivativeHolding>`（取各独立 `ownershipNature` 账户的最新期末余额相加），严禁只读最后一个 XML 节点！拉取 `submissions` 公告列表时须限制 `Form 144` 展示条数并**强制保底合入最近期 `10-K` 与 `10-Q`**。
+4. **法定低频静态底稿诚实标注（`is_static: true`）**：对季度披露的北向持股（2024.08 起改季频）、美股季度 13F、双周 FINRA 空头等静态核验通道，在 `channels_meta` 设 `is_static: True` 并显示 `法定底稿锚定 / 底稿基准日期`，将报价通道显式纳入 `channels_meta`，杜绝“价格已断流但状态栏全绿”或“静态表伪装成刚刷新”。
+5. **真实交易日历史快照 Upsert & 收盘后定格补抓（Post-Close Catchup）**：
+   - `market_history.jsonl` 严禁用北京时间 `today()` 盲写（会导致周末写垃圾记录、日股存开盘价、美股跨午夜错日）；必须从行情 `quote_time` 解析真实交易所日期（剔除周末）并按 `trade_date` 执行 **Upsert 覆盖写**，确保每日最终定格收盘价；
+   - 后台守护进程在休市时段检测到今日缓存 `quote_time` 早于收盘铃（A 股 `<15:00`、港股 `<16:08`、日股 `<15:30 JST`、美股 `<16:00 ET`）时，自动补跑一次 `refresh_fast` 抓齐终盘收盘价，且所有异常输出至 `stderr` 留痕。
 
 ---
 
@@ -178,3 +185,22 @@ data/
 ## 4. macOS `LaunchAgent` 部署避坑铁律（Desktop 目录 TCC 权限）
 - 若工作目录位于 `~/Desktop/...`，macOS `launchd` 直接执行未 Apple 系统签名的第三方二进制（如 `~/.local/bin/python3` uv Python）会触发 TCC 静默挂起。
 - **标准解法**：`LaunchAgent` 调用 `/bin/zsh run-server.zsh` 守护脚本，默认优先使用 Apple 系统签名 `/usr/bin/python3`（注意保持代码兼容 Python 3.9：`from __future__ import annotations`，避免运行期 `match/case` 或 `isinstance(x, a | b)`），并用 `/usr/bin/python3 -m unittest` 双重校验单测通过！
+
+---
+
+## 5. P1 零依赖高频因子双轨影子估值、全池 `<1.2s` 并发秒刷与不对称「审慎孰低锚」总览雷达配方（v2.9 新增）
+
+1. **P1 零依赖全球实时定价因子源（`p1_factor_engine.py`）**：
+   - **新浪国内外期货（1 次请求）**：`http://hq.sinajs.cn/list=nf_AL0,nf_AO0,nf_CU0,nf_JM0,hf_AHD,hf_CL,hf_NG,hf_NID`（国内期货 `nf_*` 最新价在逗号列 `[8]`，外盘期货 `hf_*` 最新价在 `[0]`）；
+   - **美国财政部官方免 Key 国债收益率曲线 CSV**：`https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/{year}/all?type=daily_treasury_yield_curve&page&_format=csv`（直取 `3 Mo`、`2 Yr`、`10 Yr` 官方无风险利率锚）；
+   - **新兴市场与交叉汇率（`open.er-api.com/v6/latest/USD`）**：一次性读取 `ETB`（埃塞比尔）、`MZN`（莫桑比克）、`UGX`、`CDF`、`UZS`、`EUR`、`JPY`；
+   - **腾讯关联持仓与产业链风向标（1 次合并请求）**：如 `usMBLY`（Intel 控股子公司市值重估）、`hk09927`（三花基石持仓）、`hk03888,hk03896,sh688111,sh689009,sh688169`（小米生态篮子）、`usSTX,usWDC`（近线 HDD 双寡头）、`usMU`（存储成本锚）；叠加 A 股竞价定增按近 20 日均价 80% 动态重算摊薄后每股价值，输出 `shadow_fair_px`、`factor_delta_pct`、`regime_tag` 与 `factor_bridge`。
+2. **全池 `<1.2s` 跨四市场并发批量秒刷（`hub_overview.py`）**：
+   - 使用 `ThreadPoolExecutor(max_workers=7)` 并行执行：① **1 次腾讯合并请求**拉齐全部 A/港/美主股（含 A+H 比价如 `hk02050`）；② **并发拉取各日股** Yahoo! Finance Japan 实时 RSC 报价；③ `fetch_fx_rates()`；④ `refresh_p1_global_factors()`；
+   - 合并更新各股 `data/stocks/<code>/market_cache.json` 时保留经 250 日 K 线核验的 `high_52w / low_52w`（若盘中现价突破极值则即时外扩），同步调用各股 `compute_*_valuation_live` 重算实时估值乘数并以 `.json.tmp` 原子替换落盘。
+3. **三维动态估值分位与不对称「🛡 审慎孰低锚」三档入场状态机**：
+   - **动态 5 年分位插值**：每股锚定主估值尺（`Core PE / 真实 P·B / P·S`）的 `(min_5y, 0%)`、`(median_5y, 50%)`、`(ref_mult, ref_pct)`、`(max_5y, 100%)` 节点，随实时股价分段单调插值重算当前倍数与 `5Y 分位 %`；
+   - **三档估值锚零延迟切换（默认 `conservative` 审慎孰低锚）**：
+     - `shadow_buy_px = (shadow_fair_px * (base_buy_px / base_fair_px)).quantize(px_q)`
+     - `conservative`（🛡 审慎孰低锚）：`buy_px = min(base_buy_px, shadow_buy_px)`、`fair_px = min(base_fair_px, shadow_fair_px)`（逆风立刻扣减防接飞刀，顺风死锁原买点防追高；同时动态保序 `eff_bear = min(bear_px, buy_px * 0.88)` 确保水位尺刻度严格单调 `eff_bear < buy_px <= fair_px < eff_bull`）；
+   - **默认分板块排序与 60s 只读追踪**：总表默认先按 `A股 → 港股 → 日股 → 美股` 分板块展示开休市横幅，板块内按 `dist_to_buy_pct = (price - buy_px) / buy_px` 升序排列；`GET /api/market/fast_quote_all` 配 15 秒全局防抖锁、支持 `?auto=1` 免刷审计日志，并在未登录访客态 100% 物理剥离 `personal_position`。

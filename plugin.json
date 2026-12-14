@@ -1,8 +1,8 @@
 {
   "name": "stock-profit-monitor-skill",
-  "displayName": "买方个股盈利监控台（A·港·日·美四市场物理深度与实战闭环版 v2.8） & 温润墨绿 UI 套件",
-  "version": "2.8.0",
-  "description": "个人买方视角的 A 股、港股、日股（TSE Prime）与美股（NASDAQ/NYSE/标普500）盈利、现金流、治理与筹码监控台构建规范（stock-profit-monitor v2.8：打通美股 SEC EDGAR 免Key官方 JSON/XBRL 与 Form 4 XML T+2 内部人解析、SEC 15c3-3 客户隔离金剥离、美东夏冬令时守护，融合反乐观七大铁律、二级物理/费率稀释模型、沙盘5x放大镜、倒推隐含成长倍数与5年分位、5x5敏感性与黑天鹅压力测试、不可变预测快照与季报零残差复盘、服务端隐私硬剥离的个人实盘双轨账本），附带温润纸感深墨绿宽幅 UI 设计语言（jiayou-ui-design v1.1）。",
+  "displayName": "买方个股与全池盈利监控台（A·港·日·美四市场击球雷达与数据源核验版 v2.9） & 温润墨绿 UI 套件",
+  "version": "2.9.0",
+  "description": "个人买方视角的 A 股、港股、日股（TSE Prime）与美股（NASDAQ/NYSE/标普500）全池总览与个股盈利、现金流、治理、筹码及高频因子影子估值监控台构建规范（stock-profit-monitor v2.9：新增置顶全池三维估值分位与四档入场击球雷达、分板块距买点升序与 60s 静默快刷、P1 高频因子双轨影子估值与不对称『审慎孰低锚 Min(原跨周期价,即时因子价)』三档切换，全面固化日股 Yahoo JP 零延迟 RSC 主源、中登质押 90 天门禁、SEC Form 4 多账户合并、真实交易日历史 Upsert 与收盘定格补抓），附带温润纸感深墨绿宽幅 UI 设计语言（jiayou-ui-design v1.2）。",
   "author": {
     "name": "zhizhongxiaonus-sketch (extended from hyfg1024-dot)",
     "url": "https://github.com/zhizhongxiaonus-sketch"
